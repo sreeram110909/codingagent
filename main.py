@@ -88,11 +88,11 @@ def show(text: str, max_lines: int = 15):
         print(f"           | ... ({len(lines) - max_lines} more lines sent to the LLM)")
 
 
-def ask(question: str) -> str:
+def ask(question: str) -> str | None:
     try:
         return input(question).strip()
     except EOFError:
-        return ""
+        return None
 
 
 # ============================================================
@@ -102,19 +102,26 @@ def ask(question: str) -> str:
 
 def run_attempt(messages: list, functions: dict) -> str | None:
     """LLM ko tools chalane do jab tak wo khud na bole 'done'. Uski summary return karo."""
+    bad_requests = 0
 
     for step in range(1, MAX_STEPS + 1):
         print(f"\n[step {step}] asking the LLM what to do next ...")
 
         try:
             response = groq.chat.completions.create(model=MODEL, messages=messages, tools=TOOLS)
-        except BadRequestError:
+        except BadRequestError as e:
             # gpt-oss kabhi kabhi galat tool call bana deta hai; groq use reject kar deta hai
+            bad_requests += 1
             print(f"[step {step}] Groq rejected a malformed tool call, asking again")
+            if bad_requests >= 3:
+                print(f"[step {step}] Stopping attempt after {bad_requests} consecutive BadRequestErrors: {e}")
+                return None
             continue
 
+        bad_requests = 0
         TOKENS["calls"] += 1
-        TOKENS["total"] += response.usage.total_tokens
+        if response.usage:
+            TOKENS["total"] += response.usage.total_tokens
         message = response.choices[0].message
 
         # koi tool call nahi -> LLM ke hisaab se kaam ho gaya
@@ -160,15 +167,30 @@ def run_attempt(messages: list, functions: dict) -> str | None:
 # ============================================================
 
 
+def find_compiler() -> str | None:
+    """macOS pe Homebrew g++ (e.g. g++-15, jo <bits/stdc++.h> support karta hai) ko prefer karo."""
+    for name in ("g++-15", "g++-14", "g++-13", "g++-12", "g++"):
+        path = shutil.which(name)
+        if path:
+            return path
+    return None
+
+
 def compile_and_run(workspace: Path) -> tuple[bool, str]:
     """(compile hua?, compiler errors ya program ka output) return karta hai."""
-    if shutil.which("g++") is None:
+    compiler = find_compiler()
+    if compiler is None:
         return True, "(g++ not found, skipped compiling. Check the code yourself.)"
 
-    sources = [str(p) for p in workspace.rglob("*.cpp")]
+    sources = sorted(
+        str(p) for ext in ("*.cpp", "*.cc", "*.c") for p in workspace.rglob(ext)
+    )
+    if not sources:
+        return True, "(no .cpp/.cc/.c source files found, skipped compiling.)"
+
     exe = Path(tempfile.gettempdir()) / "codingagent_program.exe"
 
-    build = subprocess.run(["g++", *sources, "-o", str(exe)], capture_output=True, text=True)
+    build = subprocess.run([compiler, *sources, "-o", str(exe)], capture_output=True, text=True)
     if build.returncode != 0:
         return False, build.stderr[:3000]
 
@@ -239,7 +261,11 @@ def main():
         print("Program output:")
         show(output, max_lines=30)
 
-        if ask("\nIs the bug fixed? (y/n): ").lower().startswith("y"):
+        answer = ask("\nIs the bug fixed? (y/n): ")
+        if answer is None:
+            print("\nInput ended (EOF). Stopping.")
+            break
+        if answer.lower().startswith("y"):
             header(f"BUG FIXED in attempt {attempt}")
             break
 
