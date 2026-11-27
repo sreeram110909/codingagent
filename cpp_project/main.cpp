@@ -87,7 +87,7 @@ int main() {
 
     cout << "add(2, 3)              = " << add(2, 3) << "     (expected 5)" << endl;
     cout << "factorial(5)           = " << factorial(5) << "   (expected 120)" << endl;
-    cout << "isPrime(7)             = " << isPrime(-7) << "     (expected 1)" << endl;
+    cout << "isPrime(7)             = " << isPrime(7) << "     (expected 1)" << endl;
     cout << "isPrime(10)            = " << isPrime(10) << "     (expected 0)" << endl;
     cout << "findMax(marks)         = " << findMax(marks) << "    (expected 95)" << endl;
     cout << "average(marks)         = " << average(marks) << "    (expected 72)" << endl;
